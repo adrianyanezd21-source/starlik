@@ -1,0 +1,89 @@
+# Genera un .ipa de "Red Mesh La Guaira" (Capacitor) en macOS.
+#
+# IMPORTANTE — FIRMA DE CÓDIGO:
+# Este workflow produce un .ipa SIN FIRMAR (CODE_SIGNING_ALLOWED=NO). Sirve para
+# verificar que el proyecto compila y para pruebas internas, PERO un .ipa sin
+# firmar NO se puede instalar en un iPhone real ni subir a App Store/TestFlight.
+#
+# Para obtener un .ipa FIRMADO y distribuible necesitas una cuenta de Apple
+# Developer (de pago) y añadir estos secrets al repositorio (Settings > Secrets
+# and variables > Actions):
+#   - IOS_CERTIFICATE_P12_BASE64 : tu certificado de firma (.p12) en base64
+#   - IOS_CERTIFICATE_PASSWORD   : contraseña del .p12
+#   - IOS_PROVISIONING_PROFILE_BASE64 : perfil de aprovisionamiento (.mobileprovision) en base64
+#   - IOS_TEAM_ID                : tu Apple Developer Team ID (10 caracteres)
+# Con esos secrets se instalaría el cert en el keychain, se importaría el perfil
+# y se exportaría con un ExportOptions.plist de método "ad-hoc" o "app-store".
+# Los pasos detallados están documentados en BUILD_MOBILE.md.
+name: Build iOS (.ipa sin firmar)
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Instalar dependencias (npm ci)
+        run: npm ci
+
+      - name: Compilar la app web (Vite)
+        run: npm run build
+
+      # Capacitor 8 usa Swift Package Manager por defecto (no CocoaPods),
+      # así que no hace falta `pod install`.
+      - name: Sincronizar assets web con el proyecto iOS
+        run: npx cap sync ios
+
+      # Paso 1: archivar la app desactivando la firma de código.
+      - name: Archivar la app (sin firmar)
+        working-directory: ios/App
+        run: |
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath "$PWD/build/App.xcarchive" \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+
+      # Paso 2: empaquetar manualmente el .app del archive en un .ipa.
+      # Como no hay firma, no podemos usar `xcodebuild -exportArchive` con
+      # método de distribución; en su lugar empaquetamos a mano la estructura
+      # estándar Payload/<App>.app dentro de un .ipa (que es solo un zip).
+      - name: Empaquetar el .ipa (sin firmar)
+        working-directory: ios/App
+        run: |
+          set -e
+          APP_PATH=$(find build/App.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -n 1)
+          echo "App encontrada en: $APP_PATH"
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          mkdir -p output
+          zip -qr output/red-mesh-la-guaira-unsigned.ipa Payload
+          echo "IPA generado:"
+          ls -lh output
+
+      - name: Subir el .ipa como artifact descargable
+        uses: actions/upload-artifact@v4
+        with:
+          name: red-mesh-la-guaira-ipa-unsigned
+          path: ios/App/output/red-mesh-la-guaira-unsigned.ipa
+          if-no-files-found: error

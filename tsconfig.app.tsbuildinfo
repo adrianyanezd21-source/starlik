@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/data.ts","./src/main.tsx","./src/mesh.ts","./src/types.ts","./src/components/Controls.tsx","./src/components/Footer.tsx","./src/components/Header.tsx","./src/components/InfoSection.tsx","./src/components/Legend.tsx","./src/components/MeshCanvas.tsx","./src/components/Stats.tsx"],"version":"5.9.3"}

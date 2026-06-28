@@ -1,0 +1,114 @@
+# Al publicar un tag "v*" (p. ej. v1.0.0) construye el APK (Android) y el .ipa
+# (iOS sin firmar) y los adjunta como assets descargables de la GitHub Release.
+#
+# Uso:
+#   git tag v1.0.0
+#   git push origin v1.0.0
+# (o crea la Release desde la UI de GitHub usando ese tag).
+name: Release (adjuntar instaladores)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write # necesario para crear/editar la Release y subir assets
+
+jobs:
+  # ---------- Android ----------
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Compilar APK debug
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+      - name: Preparar APK
+        run: |
+          mkdir -p artifacts
+          cp android/app/build/outputs/apk/debug/app-debug.apk \
+             artifacts/red-mesh-la-guaira-${{ github.ref_name }}.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: artifacts/*.apk
+
+  # ---------- iOS (sin firmar) ----------
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync ios
+      - name: Archivar (sin firmar)
+        working-directory: ios/App
+        run: |
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath "$PWD/build/App.xcarchive" \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+      - name: Empaquetar .ipa
+        working-directory: ios/App
+        run: |
+          set -e
+          APP_PATH=$(find build/App.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -n 1)
+          rm -rf Payload && mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          mkdir -p output
+          zip -qr "output/red-mesh-la-guaira-${{ github.ref_name }}-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: ios/App/output/*.ipa
+
+  # ---------- Adjuntar todo a la Release ----------
+  publish:
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+      - name: Crear/actualizar la Release con los instaladores
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist-artifacts/android-apk/*.apk
+            dist-artifacts/ios-ipa/*.ipa
+          body: |
+            Instaladores generados automáticamente.
+
+            - **Android (.apk)**: build *debug* firmado con la debug keystore,
+              instalable habilitando "orígenes desconocidos".
+            - **iOS (.ipa)**: build **sin firmar** (solo pruebas). Para instalar
+              en un iPhone real hace falta firma con cuenta Apple Developer.
+              Ver BUILD_MOBILE.md.

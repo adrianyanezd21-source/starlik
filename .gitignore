@@ -1,0 +1,37 @@
+node_modules
+dist
+dist-ssr
+*.local
+.DS_Store
+.vite
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+
+# --- Capacitor / apps nativas ---
+# Mantenemos las carpetas android/ e ios/ y sus archivos de proyecto bajo
+# control de versiones. Cada plataforma tiene además su propio .gitignore
+# (android/.gitignore, ios/.gitignore) que cubre el resto de artefactos.
+# Aquí excluimos build pesado e instaladores por si se generan en la raíz o
+# en local:
+
+# Salidas de build de Gradle (Android)
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+# Ruta local del SDK (específica de cada máquina)
+android/local.properties
+
+# Salidas de build de Xcode (iOS)
+ios/App/build/
+ios/App/Pods/
+ios/App/output/
+ios/App/Payload/
+ios/DerivedData/
+
+# Instaladores generados
+*.apk
+*.aab
+*.ipa
